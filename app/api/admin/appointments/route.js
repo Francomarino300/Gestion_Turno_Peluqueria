@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { isAdminAuthenticated } from "@/lib/adminAuth";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { notifyGoogleSheet } from "@/lib/googleSheets";
 
 export async function GET(request) {
   if (!isAdminAuthenticated()) {
@@ -31,11 +32,20 @@ export async function DELETE(request) {
   }
 
   const { id } = await request.json();
-  const { error } = await supabaseAdmin
+
+  // Traemos el token para poder avisarle a la planilla cuál fila actualizar
+  const { data, error } = await supabaseAdmin
     .from("appointments")
     .update({ status: "cancelled" })
-    .eq("id", id);
+    .eq("id", id)
+    .select("cancellation_token")
+    .single();
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+  if (data?.cancellation_token) {
+    await notifyGoogleSheet({ action: "cancel", token: data.cancellation_token });
+  }
+
   return NextResponse.json({ ok: true });
 }

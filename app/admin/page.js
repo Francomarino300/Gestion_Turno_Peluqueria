@@ -254,13 +254,26 @@ export default function AdminPage() {
           <h2 className="section-title" style={{ margin: 0 }}>
             Próximos turnos
           </h2>
-          <a
-            href="/api/admin/appointments/export"
-            className="btn-link"
-            style={{ border: "1px solid var(--line)", borderRadius: 4, padding: "8px 14px" }}
-          >
-            Exportar CSV
-          </a>
+          <div style={{ display: "flex", gap: 10 }}>
+            {process.env.NEXT_PUBLIC_GOOGLE_SHEET_URL && (
+              <a
+                href={process.env.NEXT_PUBLIC_GOOGLE_SHEET_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn-link"
+                style={{ border: "1px solid var(--line)", borderRadius: 4, padding: "8px 14px" }}
+              >
+                Ver en Google Sheets
+              </a>
+            )}
+            <a
+              href="/api/admin/appointments/export"
+              className="btn-link"
+              style={{ border: "1px solid var(--line)", borderRadius: 4, padding: "8px 14px" }}
+            >
+              Exportar CSV
+            </a>
+          </div>
         </div>
 
         {appointments.length === 0 && <p className="msg-muted">No hay turnos reservados todavía.</p>}

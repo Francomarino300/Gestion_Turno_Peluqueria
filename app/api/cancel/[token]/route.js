@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { supabase } from "@/lib/supabaseClient";
+import { notifyGoogleSheet } from "@/lib/googleSheets";
 
 export async function GET(request, { params }) {
   const { token } = params;
@@ -33,6 +34,8 @@ export async function POST(request, { params }) {
       { status: 409 }
     );
   }
+
+  await notifyGoogleSheet({ action: "cancel", token });
 
   return NextResponse.json({ ok: true });
 }

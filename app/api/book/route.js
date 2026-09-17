@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import crypto from "crypto";
 import { supabase } from "@/lib/supabaseClient";
+import { notifyGoogleSheet } from "@/lib/googleSheets";
 
 export async function POST(request) {
   const body = await request.json();
@@ -36,6 +37,16 @@ export async function POST(request) {
     }
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
+
+  await notifyGoogleSheet({
+    action: "create",
+    token: cancellationToken,
+    date,
+    start,
+    end,
+    client_name,
+    client_phone,
+  });
 
   return NextResponse.json({ ok: true, cancellation_token: cancellationToken });
 }
