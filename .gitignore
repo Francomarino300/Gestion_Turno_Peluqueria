@@ -1,0 +1,19 @@
+# dependencias
+/node_modules
+
+# build de Next.js
+/.next/
+/out/
+
+# variables de entorno (contienen claves secretas, nunca se suben)
+.env
+.env.local
+.env*.local
+
+# logs y archivos del sistema
+npm-debug.log*
+.DS_Store
+*.pem
+
+# Vercel
+.vercel

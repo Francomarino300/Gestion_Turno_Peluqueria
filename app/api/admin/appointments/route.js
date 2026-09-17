@@ -1,0 +1,41 @@
+import { NextResponse } from "next/server";
+import { isAdminAuthenticated } from "@/lib/adminAuth";
+import { supabaseAdmin } from "@/lib/supabaseAdmin";
+
+export async function GET(request) {
+  if (!isAdminAuthenticated()) {
+    return NextResponse.json({ error: "No autorizado" }, { status: 401 });
+  }
+
+  const { searchParams } = new URL(request.url);
+  const from = searchParams.get("from");
+
+  let query = supabaseAdmin
+    .from("appointments")
+    .select("*")
+    .eq("status", "confirmed")
+    .order("date")
+    .order("start_time");
+
+  if (from) query = query.gte("date", from);
+
+  const { data, error } = await query;
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  return NextResponse.json({ appointments: data });
+}
+
+// Cancelar un turno (no lo borra, lo marca como cancelled para llevar historial)
+export async function DELETE(request) {
+  if (!isAdminAuthenticated()) {
+    return NextResponse.json({ error: "No autorizado" }, { status: 401 });
+  }
+
+  const { id } = await request.json();
+  const { error } = await supabaseAdmin
+    .from("appointments")
+    .update({ status: "cancelled" })
+    .eq("id", id);
+
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  return NextResponse.json({ ok: true });
+}

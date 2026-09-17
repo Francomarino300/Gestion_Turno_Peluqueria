@@ -1,0 +1,300 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { formatLongDateEs } from "@/lib/dates";
+import { buildGoogleCalendarUrl } from "@/lib/calendar";
+
+// Orden de despliegue lunes -> domingo, aunque en la base day_of_week sigue
+// la convención de JS (0 = domingo ... 6 = sábado).
+const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
+const DIAS = {
+  0: "Domingo",
+  1: "Lunes",
+  2: "Martes",
+  3: "Miércoles",
+  4: "Jueves",
+  5: "Viernes",
+  6: "Sábado",
+};
+
+export default function AdminPage() {
+  const [password, setPassword] = useState("");
+  const [authed, setAuthed] = useState(false);
+  const [loginError, setLoginError] = useState("");
+
+  const [availability, setAvailability] = useState([]);
+  const [blocked, setBlocked] = useState([]);
+  const [appointments, setAppointments] = useState([]);
+
+  const [addingDay, setAddingDay] = useState(null);
+  const [rangeStart, setRangeStart] = useState("09:00");
+  const [rangeEnd, setRangeEnd] = useState("18:00");
+
+  const [newBlockedDate, setNewBlockedDate] = useState("");
+  const [newBlockedReason, setNewBlockedReason] = useState("");
+
+  async function loadAll() {
+    const [availRes, blockedRes, apptRes] = await Promise.all([
+      fetch("/api/admin/availability").then((r) => r.json()),
+      fetch("/api/admin/blocked-dates").then((r) => r.json()),
+      fetch("/api/admin/appointments").then((r) => r.json()),
+    ]);
+    setAvailability(availRes.availability || []);
+    setBlocked(blockedRes.blocked || []);
+    setAppointments(apptRes.appointments || []);
+  }
+
+  useEffect(() => {
+    if (authed) loadAll();
+  }, [authed]);
+
+  async function handleLogin(e) {
+    e.preventDefault();
+    setLoginError("");
+    const res = await fetch("/api/admin/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password }),
+    });
+    if (!res.ok) {
+      setLoginError("Contraseña incorrecta");
+      return;
+    }
+    setAuthed(true);
+  }
+
+  function openAddRange(day) {
+    setAddingDay(day);
+    setRangeStart("09:00");
+    setRangeEnd("18:00");
+  }
+
+  async function confirmAddRange(day) {
+    await fetch("/api/admin/availability", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ day_of_week: day, start_time: rangeStart, end_time: rangeEnd }),
+    });
+    setAddingDay(null);
+    loadAll();
+  }
+
+  async function removeAvailability(id) {
+    await fetch("/api/admin/availability", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id }),
+    });
+    loadAll();
+  }
+
+  async function addBlockedDate() {
+    if (!newBlockedDate) return;
+    await fetch("/api/admin/blocked-dates", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ date: newBlockedDate, reason: newBlockedReason }),
+    });
+    setNewBlockedDate("");
+    setNewBlockedReason("");
+    loadAll();
+  }
+
+  async function removeBlockedDate(id) {
+    await fetch("/api/admin/blocked-dates", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id }),
+    });
+    loadAll();
+  }
+
+  async function cancelAppointment(id) {
+    await fetch("/api/admin/appointments", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id }),
+    });
+    loadAll();
+  }
+
+  if (!authed) {
+    return (
+      <main
+        style={{
+          minHeight: "100dvh",
+          display: "flex",
+          flexDirection: "column",
+          justifyContent: "center",
+          alignItems: "center",
+          padding: 24,
+        }}
+      >
+        <div style={{ width: "100%", maxWidth: 320 }}>
+          <p className="eyebrow">Sistema de turnos</p>
+          <h1 className="title" style={{ fontSize: 24 }}>
+            Panel de administración
+          </h1>
+          <form onSubmit={handleLogin}>
+            <input
+              type="password"
+              placeholder="Contraseña"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              style={{ width: "100%", marginBottom: 12 }}
+              autoFocus
+            />
+            <button type="submit" className="btn-primary">
+              Entrar
+            </button>
+          </form>
+          {loginError && (
+            <p className="msg-error" style={{ marginTop: 12 }}>
+              {loginError}
+            </p>
+          )}
+        </div>
+      </main>
+    );
+  }
+
+  return (
+    <main className="page" style={{ maxWidth: 640 }}>
+      <p className="eyebrow">Sistema de turnos</p>
+      <h1 className="title" style={{ marginBottom: 36 }}>
+        Panel de administración
+      </h1>
+
+      <section style={{ marginBottom: 44 }}>
+        <h2 className="section-title">Horarios de trabajo</h2>
+
+        <div className="week-schedule">
+          {DAY_ORDER.map((day) => {
+            const ranges = availability.filter((a) => a.day_of_week === day);
+            return (
+              <div className="day-row" key={day}>
+                <span className="day-label">{DIAS[day]}</span>
+                <div className="day-content">
+                  {ranges.length > 0 && (
+                    <div className="range-list">
+                      {ranges.map((r) => (
+                        <span className="range-chip" key={r.id}>
+                          {r.start_time.slice(0, 5)} – {r.end_time.slice(0, 5)}
+                          <button onClick={() => removeAvailability(r.id)} aria-label="Eliminar horario">
+                            ×
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  {addingDay === day ? (
+                    <div className="add-range-form">
+                      <input type="time" value={rangeStart} onChange={(e) => setRangeStart(e.target.value)} />
+                      <input type="time" value={rangeEnd} onChange={(e) => setRangeEnd(e.target.value)} />
+                      <button className="btn-primary" onClick={() => confirmAddRange(day)}>
+                        Guardar
+                      </button>
+                      <button className="btn-link" onClick={() => setAddingDay(null)}>
+                        Cancelar
+                      </button>
+                    </div>
+                  ) : (
+                    <button className="add-range-toggle" onClick={() => openAddRange(day)}>
+                      + Agregar horario
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {availability.length === 0 && (
+          <p className="msg-muted" style={{ marginTop: 16 }}>
+            Todavía no cargaste ningún horario — los clientes no van a poder reservar hasta que
+            agregues al menos uno.
+          </p>
+        )}
+      </section>
+
+      <section style={{ marginBottom: 44 }}>
+        <h2 className="section-title">Días bloqueados</h2>
+
+        {blocked.length === 0 && <p className="msg-muted">No hay días bloqueados por ahora.</p>}
+
+        {blocked.map((b) => (
+          <div className="list-row" key={b.id}>
+            <span className="list-row-title">
+              {formatLongDateEs(b.date)}
+              {b.reason && <span className="list-row-sub">{b.reason}</span>}
+            </span>
+            <button className="btn-link-danger" onClick={() => removeBlockedDate(b.id)}>
+              Eliminar
+            </button>
+          </div>
+        ))}
+
+        <div className="inline-form">
+          <input type="date" value={newBlockedDate} onChange={(e) => setNewBlockedDate(e.target.value)} />
+          <input
+            type="text"
+            placeholder="Motivo (opcional)"
+            value={newBlockedReason}
+            onChange={(e) => setNewBlockedReason(e.target.value)}
+          />
+          <button className="btn-primary" onClick={addBlockedDate}>
+            Bloquear
+          </button>
+        </div>
+      </section>
+
+      <section>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
+          <h2 className="section-title" style={{ margin: 0 }}>
+            Próximos turnos
+          </h2>
+          <a
+            href="/api/admin/appointments/export"
+            className="btn-link"
+            style={{ border: "1px solid var(--line)", borderRadius: 4, padding: "8px 14px" }}
+          >
+            Exportar CSV
+          </a>
+        </div>
+
+        {appointments.length === 0 && <p className="msg-muted">No hay turnos reservados todavía.</p>}
+
+        {appointments.map((a) => (
+          <div className="list-row" key={a.id}>
+            <span className="list-row-title">
+              {formatLongDateEs(a.date)} · {a.start_time.slice(0, 5)}hs
+              <span className="list-row-sub" style={{ textTransform: "none" }}>
+                {a.client_name} — {a.client_phone}
+              </span>
+            </span>
+            <div style={{ display: "flex", gap: 10, flexShrink: 0 }}>
+              <a
+                href={buildGoogleCalendarUrl({
+                  date: a.date,
+                  start: a.start_time.slice(0, 5),
+                  end: a.end_time.slice(0, 5),
+                  title: `Turno - ${a.client_name}`,
+                  details: `Tel: ${a.client_phone}`,
+                })}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn-link"
+              >
+                Calendar
+              </a>
+              <button className="btn-link-danger" onClick={() => cancelAppointment(a.id)}>
+                Cancelar
+              </button>
+            </div>
+          </div>
+        ))}
+      </section>
+    </main>
+  );
+}
