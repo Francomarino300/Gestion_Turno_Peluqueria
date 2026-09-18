@@ -33,19 +33,32 @@ export default function AdminPage() {
   const [addingDay, setAddingDay] = useState(null);
   const [rangeStart, setRangeStart] = useState("09:00");
   const [rangeEnd, setRangeEnd] = useState("18:00");
+  const [savingRange, setSavingRange] = useState(false);
+  const [removingRangeId, setRemovingRangeId] = useState(null);
  
   const [newBlockedDate, setNewBlockedDate] = useState("");
   const [newBlockedReason, setNewBlockedReason] = useState("");
+  const [savingBlocked, setSavingBlocked] = useState(false);
+  const [removingBlockedId, setRemovingBlockedId] = useState(null);
+  const [cancellingId, setCancellingId] = useState(null);
+ 
+  async function loadAvailability() {
+    const res = await fetch("/api/admin/availability").then((r) => r.json());
+    setAvailability(res.availability || []);
+  }
+ 
+  async function loadBlocked() {
+    const res = await fetch("/api/admin/blocked-dates").then((r) => r.json());
+    setBlocked(res.blocked || []);
+  }
+ 
+  async function loadAppointments() {
+    const res = await fetch(`/api/admin/appointments?from=${todayISO()}`).then((r) => r.json());
+    setAppointments(res.appointments || []);
+  }
  
   async function loadAll() {
-    const [availRes, blockedRes, apptRes] = await Promise.all([
-      fetch("/api/admin/availability").then((r) => r.json()),
-      fetch("/api/admin/blocked-dates").then((r) => r.json()),
-      fetch(`/api/admin/appointments?from=${todayISO()}`).then((r) => r.json()),
-    ]);
-    setAvailability(availRes.availability || []);
-    setBlocked(blockedRes.blocked || []);
-    setAppointments(apptRes.appointments || []);
+    await Promise.all([loadAvailability(), loadBlocked(), loadAppointments()]);
   }
  
   useEffect(() => {
@@ -121,52 +134,77 @@ export default function AdminPage() {
   }
  
   async function confirmAddRange(day) {
-    await fetch("/api/admin/availability", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ day_of_week: day, start_time: rangeStart, end_time: rangeEnd }),
-    });
-    setAddingDay(null);
-    loadAll();
+    setSavingRange(true);
+    try {
+      await fetch("/api/admin/availability", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ day_of_week: day, start_time: rangeStart, end_time: rangeEnd }),
+      });
+      setAddingDay(null);
+      await loadAvailability();
+    } finally {
+      setSavingRange(false);
+    }
   }
  
   async function removeAvailability(id) {
-    await fetch("/api/admin/availability", {
-      method: "DELETE",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id }),
-    });
-    loadAll();
+    setRemovingRangeId(id);
+    try {
+      await fetch("/api/admin/availability", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id }),
+      });
+      await loadAvailability();
+    } finally {
+      setRemovingRangeId(null);
+    }
   }
  
   async function addBlockedDate() {
     if (!newBlockedDate) return;
-    await fetch("/api/admin/blocked-dates", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ date: newBlockedDate, reason: newBlockedReason }),
-    });
-    setNewBlockedDate("");
-    setNewBlockedReason("");
-    loadAll();
+    setSavingBlocked(true);
+    try {
+      await fetch("/api/admin/blocked-dates", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ date: newBlockedDate, reason: newBlockedReason }),
+      });
+      setNewBlockedDate("");
+      setNewBlockedReason("");
+      await loadBlocked();
+    } finally {
+      setSavingBlocked(false);
+    }
   }
  
   async function removeBlockedDate(id) {
-    await fetch("/api/admin/blocked-dates", {
-      method: "DELETE",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id }),
-    });
-    loadAll();
+    setRemovingBlockedId(id);
+    try {
+      await fetch("/api/admin/blocked-dates", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id }),
+      });
+      await loadBlocked();
+    } finally {
+      setRemovingBlockedId(null);
+    }
   }
  
   async function cancelAppointment(id) {
-    await fetch("/api/admin/appointments", {
-      method: "DELETE",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id }),
-    });
-    loadAll();
+    setCancellingId(id);
+    try {
+      await fetch("/api/admin/appointments", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id }),
+      });
+      await loadAppointments();
+    } finally {
+      setCancellingId(null);
+    }
   }
  
   if (checkingSession) {
@@ -248,27 +286,37 @@ export default function AdminPage() {
               <div className="day-row" key={day}>
                 <span className="day-label">{DIAS[day]}</span>
                 <div className="day-content">
-                  {ranges.length > 0 && (
+                  {ranges.length > 0 ? (
                     <div className="range-list">
                       {ranges.map((r) => (
-                        <span className="range-chip" key={r.id}>
+                        <span
+                          className="range-chip"
+                          key={r.id}
+                          style={{ opacity: removingRangeId === r.id ? 0.5 : 1 }}
+                        >
                           {r.start_time.slice(0, 5)} – {r.end_time.slice(0, 5)}
-                          <button onClick={() => removeAvailability(r.id)} aria-label="Eliminar horario">
+                          <button
+                            onClick={() => removeAvailability(r.id)}
+                            aria-label="Eliminar horario"
+                            disabled={removingRangeId === r.id}
+                          >
                             ×
                           </button>
                         </span>
                       ))}
                     </div>
+                  ) : (
+                    addingDay !== day && <span className="day-closed">Cerrado</span>
                   )}
  
                   {addingDay === day ? (
                     <div className="add-range-form">
                       <input type="time" value={rangeStart} onChange={(e) => setRangeStart(e.target.value)} />
                       <input type="time" value={rangeEnd} onChange={(e) => setRangeEnd(e.target.value)} />
-                      <button className="btn-primary" onClick={() => confirmAddRange(day)}>
-                        Guardar
+                      <button className="btn-primary" onClick={() => confirmAddRange(day)} disabled={savingRange}>
+                        {savingRange ? "Guardando…" : "Guardar"}
                       </button>
-                      <button className="btn-link" onClick={() => setAddingDay(null)}>
+                      <button className="btn-link" onClick={() => setAddingDay(null)} disabled={savingRange}>
                         Cancelar
                       </button>
                     </div>
@@ -297,12 +345,16 @@ export default function AdminPage() {
         {blocked.length === 0 && <p className="msg-muted">No hay días bloqueados por ahora.</p>}
  
         {blocked.map((b) => (
-          <div className="list-row" key={b.id}>
+          <div className="list-row" key={b.id} style={{ opacity: removingBlockedId === b.id ? 0.5 : 1 }}>
             <span className="list-row-title">
               {formatLongDateEs(b.date)}
               {b.reason && <span className="list-row-sub">{b.reason}</span>}
             </span>
-            <button className="btn-link-danger" onClick={() => removeBlockedDate(b.id)}>
+            <button
+              className="btn-link-danger"
+              onClick={() => removeBlockedDate(b.id)}
+              disabled={removingBlockedId === b.id}
+            >
               Eliminar
             </button>
           </div>
@@ -316,8 +368,8 @@ export default function AdminPage() {
             value={newBlockedReason}
             onChange={(e) => setNewBlockedReason(e.target.value)}
           />
-          <button className="btn-primary" onClick={addBlockedDate}>
-            Bloquear
+          <button className="btn-primary" onClick={addBlockedDate} disabled={savingBlocked}>
+            {savingBlocked ? "Bloqueando…" : "Bloquear"}
           </button>
         </div>
       </section>
@@ -352,7 +404,7 @@ export default function AdminPage() {
         {appointments.length === 0 && <p className="msg-muted">No hay turnos reservados todavía.</p>}
  
         {appointments.map((a) => (
-          <div className="list-row" key={a.id}>
+          <div className="list-row" key={a.id} style={{ opacity: cancellingId === a.id ? 0.5 : 1 }}>
             <span className="list-row-title">
               {formatLongDateEs(a.date)} · {a.start_time.slice(0, 5)}hs
               <span className="list-row-sub" style={{ textTransform: "none" }}>
@@ -374,7 +426,11 @@ export default function AdminPage() {
               >
                 Calendar
               </a>
-              <button className="btn-link-danger" onClick={() => cancelAppointment(a.id)}>
+              <button
+                className="btn-link-danger"
+                onClick={() => cancelAppointment(a.id)}
+                disabled={cancellingId === a.id}
+              >
                 Cancelar
               </button>
             </div>
