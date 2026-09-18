@@ -1,9 +1,9 @@
 "use client";
-
+ 
 import { useEffect, useState } from "react";
 import { formatLongDateEs } from "@/lib/dates";
 import { buildGoogleCalendarUrl } from "@/lib/calendar";
-
+ 
 // Orden de despliegue lunes -> domingo, aunque en la base day_of_week sigue
 // la convención de JS (0 = domingo ... 6 = sábado).
 const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
@@ -16,23 +16,27 @@ const DIAS = {
   5: "Viernes",
   6: "Sábado",
 };
-
+ 
+// Minutos de inactividad antes de cerrar la sesión automáticamente.
+const INACTIVITY_LIMIT_MINUTES = 15;
+ 
 export default function AdminPage() {
   const [password, setPassword] = useState("");
   const [authed, setAuthed] = useState(false);
+  const [checkingSession, setCheckingSession] = useState(true);
   const [loginError, setLoginError] = useState("");
-
+ 
   const [availability, setAvailability] = useState([]);
   const [blocked, setBlocked] = useState([]);
   const [appointments, setAppointments] = useState([]);
-
+ 
   const [addingDay, setAddingDay] = useState(null);
   const [rangeStart, setRangeStart] = useState("09:00");
   const [rangeEnd, setRangeEnd] = useState("18:00");
-
+ 
   const [newBlockedDate, setNewBlockedDate] = useState("");
   const [newBlockedReason, setNewBlockedReason] = useState("");
-
+ 
   async function loadAll() {
     const [availRes, blockedRes, apptRes] = await Promise.all([
       fetch("/api/admin/availability").then((r) => r.json()),
@@ -43,11 +47,29 @@ export default function AdminPage() {
     setBlocked(blockedRes.blocked || []);
     setAppointments(apptRes.appointments || []);
   }
-
+ 
   useEffect(() => {
     if (authed) loadAll();
   }, [authed]);
-
+ 
+  // Al cargar (o recargar) la página, preguntamos si la cookie que ya
+  // está guardada en el navegador sigue siendo válida, en vez de asumir
+  // que no hay sesión y pedir la contraseña de nuevo.
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/admin/session")
+      .then((r) => r.json())
+      .then((data) => {
+        if (!cancelled && data.authed) setAuthed(true);
+      })
+      .finally(() => {
+        if (!cancelled) setCheckingSession(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+ 
   async function handleLogin(e) {
     e.preventDefault();
     setLoginError("");
@@ -62,13 +84,42 @@ export default function AdminPage() {
     }
     setAuthed(true);
   }
-
+ 
+  async function handleLogout() {
+    await fetch("/api/admin/logout", { method: "POST" }).catch(() => {});
+    setAuthed(false);
+  }
+ 
+  // Cierre automático por inactividad: cualquier interacción del
+  // peluquero reinicia el temporizador; si se cumple el límite sin
+  // actividad, cerramos la sesión (borra la cookie) por seguridad.
+  useEffect(() => {
+    if (!authed) return;
+ 
+    let timer;
+    const resetTimer = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        handleLogout();
+      }, INACTIVITY_LIMIT_MINUTES * 60 * 1000);
+    };
+ 
+    const events = ["mousemove", "mousedown", "keydown", "scroll", "touchstart"];
+    events.forEach((ev) => window.addEventListener(ev, resetTimer));
+    resetTimer();
+ 
+    return () => {
+      clearTimeout(timer);
+      events.forEach((ev) => window.removeEventListener(ev, resetTimer));
+    };
+  }, [authed]);
+ 
   function openAddRange(day) {
     setAddingDay(day);
     setRangeStart("09:00");
     setRangeEnd("18:00");
   }
-
+ 
   async function confirmAddRange(day) {
     await fetch("/api/admin/availability", {
       method: "POST",
@@ -78,7 +129,7 @@ export default function AdminPage() {
     setAddingDay(null);
     loadAll();
   }
-
+ 
   async function removeAvailability(id) {
     await fetch("/api/admin/availability", {
       method: "DELETE",
@@ -87,7 +138,7 @@ export default function AdminPage() {
     });
     loadAll();
   }
-
+ 
   async function addBlockedDate() {
     if (!newBlockedDate) return;
     await fetch("/api/admin/blocked-dates", {
@@ -99,7 +150,7 @@ export default function AdminPage() {
     setNewBlockedReason("");
     loadAll();
   }
-
+ 
   async function removeBlockedDate(id) {
     await fetch("/api/admin/blocked-dates", {
       method: "DELETE",
@@ -108,7 +159,7 @@ export default function AdminPage() {
     });
     loadAll();
   }
-
+ 
   async function cancelAppointment(id) {
     await fetch("/api/admin/appointments", {
       method: "DELETE",
@@ -117,7 +168,22 @@ export default function AdminPage() {
     });
     loadAll();
   }
-
+ 
+  if (checkingSession) {
+    return (
+      <main
+        style={{
+          minHeight: "100dvh",
+          display: "flex",
+          justifyContent: "center",
+          alignItems: "center",
+        }}
+      >
+        <p className="msg-muted">Cargando...</p>
+      </main>
+    );
+  }
+ 
   if (!authed) {
     return (
       <main
@@ -157,17 +223,24 @@ export default function AdminPage() {
       </main>
     );
   }
-
+ 
   return (
     <main className="page" style={{ maxWidth: 640 }}>
-      <p className="eyebrow">Sistema de turnos</p>
-      <h1 className="title" style={{ marginBottom: 36 }}>
-        Panel de administración
-      </h1>
-
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
+        <div>
+          <p className="eyebrow">Sistema de turnos</p>
+          <h1 className="title" style={{ marginBottom: 36 }}>
+            Panel de administración
+          </h1>
+        </div>
+        <button className="btn-link" onClick={handleLogout}>
+          Salir
+        </button>
+      </div>
+ 
       <section style={{ marginBottom: 44 }}>
         <h2 className="section-title">Horarios de trabajo</h2>
-
+ 
         <div className="week-schedule">
           {DAY_ORDER.map((day) => {
             const ranges = availability.filter((a) => a.day_of_week === day);
@@ -187,7 +260,7 @@ export default function AdminPage() {
                       ))}
                     </div>
                   )}
-
+ 
                   {addingDay === day ? (
                     <div className="add-range-form">
                       <input type="time" value={rangeStart} onChange={(e) => setRangeStart(e.target.value)} />
@@ -209,7 +282,7 @@ export default function AdminPage() {
             );
           })}
         </div>
-
+ 
         {availability.length === 0 && (
           <p className="msg-muted" style={{ marginTop: 16 }}>
             Todavía no cargaste ningún horario — los clientes no van a poder reservar hasta que
@@ -217,12 +290,12 @@ export default function AdminPage() {
           </p>
         )}
       </section>
-
+ 
       <section style={{ marginBottom: 44 }}>
         <h2 className="section-title">Días bloqueados</h2>
-
+ 
         {blocked.length === 0 && <p className="msg-muted">No hay días bloqueados por ahora.</p>}
-
+ 
         {blocked.map((b) => (
           <div className="list-row" key={b.id}>
             <span className="list-row-title">
@@ -234,7 +307,7 @@ export default function AdminPage() {
             </button>
           </div>
         ))}
-
+ 
         <div className="inline-form">
           <input type="date" value={newBlockedDate} onChange={(e) => setNewBlockedDate(e.target.value)} />
           <input
@@ -248,7 +321,7 @@ export default function AdminPage() {
           </button>
         </div>
       </section>
-
+ 
       <section>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
           <h2 className="section-title" style={{ margin: 0 }}>
@@ -275,9 +348,9 @@ export default function AdminPage() {
             </a>
           </div>
         </div>
-
+ 
         {appointments.length === 0 && <p className="msg-muted">No hay turnos reservados todavía.</p>}
-
+ 
         {appointments.map((a) => (
           <div className="list-row" key={a.id}>
             <span className="list-row-title">

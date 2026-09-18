@@ -33,7 +33,7 @@ export default function Home() {
           lineHeight: 1.15,
         }}
       >
-        Reservá tu turno en un par de clics
+        Reservá tu turno 
       </h1>
       <Link
         href="/reservar"
