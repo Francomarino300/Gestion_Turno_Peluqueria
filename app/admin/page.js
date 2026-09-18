@@ -1,7 +1,7 @@
 "use client";
  
 import { useEffect, useState } from "react";
-import { formatLongDateEs } from "@/lib/dates";
+import { formatLongDateEs, todayISO } from "@/lib/dates";
 import { buildGoogleCalendarUrl } from "@/lib/calendar";
  
 // Orden de despliegue lunes -> domingo, aunque en la base day_of_week sigue
@@ -41,7 +41,7 @@ export default function AdminPage() {
     const [availRes, blockedRes, apptRes] = await Promise.all([
       fetch("/api/admin/availability").then((r) => r.json()),
       fetch("/api/admin/blocked-dates").then((r) => r.json()),
-      fetch("/api/admin/appointments").then((r) => r.json()),
+      fetch(`/api/admin/appointments?from=${todayISO()}`).then((r) => r.json()),
     ]);
     setAvailability(availRes.availability || []);
     setBlocked(blockedRes.blocked || []);
