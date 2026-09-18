@@ -20,6 +20,22 @@ const DIAS = {
 // Minutos de inactividad antes de cerrar la sesión automáticamente.
 const INACTIVITY_LIMIT_MINUTES = 15;
  
+// Agrupa los turnos (ya vienen ordenados por fecha/hora desde la API)
+// en bloques por día, para que el peluquero los lea de un vistazo en
+// vez de una lista plana mezclando varias fechas.
+function groupByDate(appointments) {
+  const groups = [];
+  for (const a of appointments) {
+    const last = groups[groups.length - 1];
+    if (last && last.date === a.date) {
+      last.items.push(a);
+    } else {
+      groups.push({ date: a.date, items: [a] });
+    }
+  }
+  return groups;
+}
+ 
 export default function AdminPage() {
   const [password, setPassword] = useState("");
   const [authed, setAuthed] = useState(false);
@@ -48,7 +64,7 @@ export default function AdminPage() {
   }
  
   async function loadBlocked() {
-    const res = await fetch("/api/admin/blocked-dates").then((r) => r.json());
+    const res = await fetch(`/api/admin/blocked-dates?from=${todayISO()}`).then((r) => r.json());
     setBlocked(res.blocked || []);
   }
  
@@ -266,7 +282,7 @@ export default function AdminPage() {
     <main className="page" style={{ maxWidth: 640 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
         <div>
-          <p className="eyebrow">Sistema de turnos</p>
+          <p className="eyebrow">Hoy es {formatLongDateEs(todayISO())}</p>
           <h1 className="title" style={{ marginBottom: 36 }}>
             Panel de administración
           </h1>
@@ -276,8 +292,12 @@ export default function AdminPage() {
         </button>
       </div>
  
-      <section style={{ marginBottom: 44 }}>
+      <section className="panel admin-panel">
         <h2 className="section-title">Horarios de trabajo</h2>
+        <p className="section-desc">
+          Los días y horas en los que trabajás. Los clientes solo pueden reservar dentro de estos
+          rangos.
+        </p>
  
         <div className="week-schedule">
           {DAY_ORDER.map((day) => {
@@ -339,8 +359,12 @@ export default function AdminPage() {
         )}
       </section>
  
-      <section style={{ marginBottom: 44 }}>
+      <section className="panel admin-panel">
         <h2 className="section-title">Días bloqueados</h2>
+        <p className="section-desc">
+          Feriados, vacaciones o cualquier día puntual en el que no trabajás, aunque caiga dentro
+          de tu horario habitual.
+        </p>
  
         {blocked.length === 0 && <p className="msg-muted">No hay días bloqueados por ahora.</p>}
  
@@ -361,7 +385,12 @@ export default function AdminPage() {
         ))}
  
         <div className="inline-form">
-          <input type="date" value={newBlockedDate} onChange={(e) => setNewBlockedDate(e.target.value)} />
+          <input
+            type="date"
+            value={newBlockedDate}
+            min={todayISO()}
+            onChange={(e) => setNewBlockedDate(e.target.value)}
+          />
           <input
             type="text"
             placeholder="Motivo (opcional)"
@@ -374,8 +403,8 @@ export default function AdminPage() {
         </div>
       </section>
  
-      <section>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
+      <section className="panel admin-panel">
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
           <h2 className="section-title" style={{ margin: 0 }}>
             Próximos turnos
           </h2>
@@ -385,55 +414,60 @@ export default function AdminPage() {
                 href={process.env.NEXT_PUBLIC_GOOGLE_SHEET_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="btn-link"
-                style={{ border: "1px solid var(--line)", borderRadius: 4, padding: "8px 14px" }}
+                className="btn-outline"
               >
-                Ver en Google Sheets
+                Ver en Sheets
               </a>
             )}
-            <a
-              href="/api/admin/appointments/export"
-              className="btn-link"
-              style={{ border: "1px solid var(--line)", borderRadius: 4, padding: "8px 14px" }}
-            >
+            <a href="/api/admin/appointments/export" className="btn-outline">
               Exportar CSV
             </a>
           </div>
         </div>
+        <p className="section-desc">Los turnos confirmados de hoy en adelante, del más próximo al más lejano.</p>
  
-        {appointments.length === 0 && <p className="msg-muted">No hay turnos reservados todavía.</p>}
+        {appointments.length === 0 && (
+          <p className="msg-muted" style={{ marginTop: 16 }}>
+            No hay turnos reservados por ahora.
+          </p>
+        )}
  
-        {appointments.map((a) => (
-          <div className="list-row" key={a.id} style={{ opacity: cancellingId === a.id ? 0.5 : 1 }}>
-            <span className="list-row-title">
-              {formatLongDateEs(a.date)} · {a.start_time.slice(0, 5)}hs
-              <span className="list-row-sub" style={{ textTransform: "none" }}>
-                {a.client_name} — {a.client_phone}
-              </span>
-            </span>
-            <div style={{ display: "flex", gap: 10, flexShrink: 0 }}>
-              <a
-                href={buildGoogleCalendarUrl({
-                  date: a.date,
-                  start: a.start_time.slice(0, 5),
-                  end: a.end_time.slice(0, 5),
-                  title: `Turno - ${a.client_name}`,
-                  details: `Tel: ${a.client_phone}`,
-                })}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="btn-link"
-              >
-                Calendar
-              </a>
-              <button
-                className="btn-link-danger"
-                onClick={() => cancelAppointment(a.id)}
-                disabled={cancellingId === a.id}
-              >
-                Cancelar
-              </button>
-            </div>
+        {groupByDate(appointments).map((group) => (
+          <div key={group.date} style={{ marginTop: 20 }}>
+            <p className="day-group-heading">{formatLongDateEs(group.date)}</p>
+            {group.items.map((a) => (
+              <div className="list-row" key={a.id} style={{ opacity: cancellingId === a.id ? 0.5 : 1 }}>
+                <span className="list-row-title">
+                  {a.start_time.slice(0, 5)}hs
+                  <span className="list-row-sub" style={{ textTransform: "none" }}>
+                    {a.client_name} — {a.client_phone}
+                  </span>
+                </span>
+                <div style={{ display: "flex", gap: 10, flexShrink: 0 }}>
+                  <a
+                    href={buildGoogleCalendarUrl({
+                      date: a.date,
+                      start: a.start_time.slice(0, 5),
+                      end: a.end_time.slice(0, 5),
+                      title: `Turno - ${a.client_name}`,
+                      details: `Tel: ${a.client_phone}`,
+                    })}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn-link"
+                  >
+                    Calendar
+                  </a>
+                  <button
+                    className="btn-link-danger"
+                    onClick={() => cancelAppointment(a.id)}
+                    disabled={cancellingId === a.id}
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              </div>
+            ))}
           </div>
         ))}
       </section>
