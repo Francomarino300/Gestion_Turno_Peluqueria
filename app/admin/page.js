@@ -18,7 +18,7 @@ const DIAS = {
 };
  
 // Minutos de inactividad antes de cerrar la sesión automáticamente.
-const INACTIVITY_LIMIT_MINUTES = 5;
+const INACTIVITY_LIMIT_MINUTES = 15;
 const ACTIVITY_KEY = "admin_last_activity";
  
 // Agrupa los turnos (ya vienen ordenados por fecha/hora desde la API)
@@ -333,30 +333,36 @@ export default function AdminPage() {
               <div className="day-row" key={day}>
                 <span className="day-label">{DIAS[day]}</span>
                 <div className="day-content">
-                  {ranges.length > 0 ? (
-                    <div className="range-list">
-                      {ranges.map((r) => (
-                        <span
-                          className="range-chip"
-                          key={r.id}
-                          style={{ opacity: removingRangeId === r.id ? 0.5 : 1 }}
+                  <div className="range-list">
+                    {ranges.map((r) => (
+                      <span
+                        className="range-chip"
+                        key={r.id}
+                        style={{ opacity: removingRangeId === r.id ? 0.5 : 1 }}
+                      >
+                        {r.start_time.slice(0, 5)} – {r.end_time.slice(0, 5)}
+                        <button
+                          onClick={() => removeAvailability(r.id)}
+                          aria-label="Eliminar horario"
+                          disabled={removingRangeId === r.id}
                         >
-                          {r.start_time.slice(0, 5)} – {r.end_time.slice(0, 5)}
-                          <button
-                            onClick={() => removeAvailability(r.id)}
-                            aria-label="Eliminar horario"
-                            disabled={removingRangeId === r.id}
-                          >
-                            ×
-                          </button>
-                        </span>
-                      ))}
-                    </div>
-                  ) : (
-                    addingDay !== day && <span className="day-closed">Cerrado</span>
-                  )}
+                          ×
+                        </button>
+                      </span>
+                    ))}
  
-                  {addingDay === day ? (
+                    {ranges.length === 0 && addingDay !== day && (
+                      <span className="day-closed">Cerrado</span>
+                    )}
+ 
+                    {addingDay !== day && (
+                      <button className="add-range-toggle" onClick={() => openAddRange(day)}>
+                        + Agregar horario
+                      </button>
+                    )}
+                  </div>
+ 
+                  {addingDay === day && (
                     <div className="add-range-form">
                       <input type="time" value={rangeStart} onChange={(e) => setRangeStart(e.target.value)} />
                       <input type="time" value={rangeEnd} onChange={(e) => setRangeEnd(e.target.value)} />
@@ -367,10 +373,6 @@ export default function AdminPage() {
                         Cancelar
                       </button>
                     </div>
-                  ) : (
-                    <button className="add-range-toggle" onClick={() => openAddRange(day)}>
-                      + Agregar horario
-                    </button>
                   )}
                 </div>
               </div>
