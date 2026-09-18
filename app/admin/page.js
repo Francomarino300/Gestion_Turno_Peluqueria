@@ -18,7 +18,8 @@ const DIAS = {
 };
  
 // Minutos de inactividad antes de cerrar la sesión automáticamente.
-const INACTIVITY_LIMIT_MINUTES = 15;
+const INACTIVITY_LIMIT_MINUTES = 5;
+const ACTIVITY_KEY = "admin_last_activity";
  
 // Agrupa los turnos (ya vienen ordenados por fecha/hora desde la API)
 // en bloques por día, para que el peluquero los lea de un vistazo en
@@ -116,30 +117,56 @@ export default function AdminPage() {
  
   async function handleLogout() {
     await fetch("/api/admin/logout", { method: "POST" }).catch(() => {});
+    try {
+      localStorage.removeItem(ACTIVITY_KEY);
+    } catch {}
     setAuthed(false);
   }
  
-  // Cierre automático por inactividad: cualquier interacción del
-  // peluquero reinicia el temporizador; si se cumple el límite sin
-  // actividad, cerramos la sesión (borra la cookie) por seguridad.
+  // Cierre automático por inactividad. En vez de confiar en que un
+  // setTimeout siga corriendo (se congela si la compu se duerme),
+  // guardamos la hora real de la última actividad y comparamos contra
+  // el reloj: al volver a la pestaña (visibilitychange) o cada un
+  // minuto mientras sigue abierta, si pasó demasiado tiempo, cerramos.
   useEffect(() => {
     if (!authed) return;
  
-    let timer;
-    const resetTimer = () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => {
+    let lastWrite = 0;
+    function markActivity() {
+      const now = Date.now();
+      if (now - lastWrite < 5000) return;
+      lastWrite = now;
+      try {
+        localStorage.setItem(ACTIVITY_KEY, String(now));
+      } catch {}
+    }
+ 
+    function checkInactivity() {
+      let last = null;
+      try {
+        last = Number(localStorage.getItem(ACTIVITY_KEY)) || null;
+      } catch {}
+      if (!last) {
+        markActivity();
+        return;
+      }
+      if (Date.now() - last >= INACTIVITY_LIMIT_MINUTES * 60 * 1000) {
         handleLogout();
-      }, INACTIVITY_LIMIT_MINUTES * 60 * 1000);
-    };
+      }
+    }
+ 
+    markActivity();
+    checkInactivity();
  
     const events = ["mousemove", "mousedown", "keydown", "scroll", "touchstart"];
-    events.forEach((ev) => window.addEventListener(ev, resetTimer));
-    resetTimer();
+    events.forEach((ev) => window.addEventListener(ev, markActivity));
+    document.addEventListener("visibilitychange", checkInactivity);
+    const interval = setInterval(checkInactivity, 60 * 1000);
  
     return () => {
-      clearTimeout(timer);
-      events.forEach((ev) => window.removeEventListener(ev, resetTimer));
+      events.forEach((ev) => window.removeEventListener(ev, markActivity));
+      document.removeEventListener("visibilitychange", checkInactivity);
+      clearInterval(interval);
     };
   }, [authed]);
  
